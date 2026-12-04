@@ -13,6 +13,7 @@ namespace key {
 
 enum class MainMenuChoice {
     NewGame,
+    Continue,
     Quit
 };
 
@@ -24,6 +25,7 @@ enum class ExploreChoice {
 
 enum class GameState {
     MainMenu,
+    CreateCharacter,
     Playing,
     Battle,
     GameOver,
@@ -39,6 +41,9 @@ public:
             switch (state) {
                 case GameState::MainMenu:
                     handleMainMenu();
+                    break;
+                case GameState::CreateCharacter:
+                    handleCreateCharacter();
                     break;
                 case GameState::Playing:
                     handlePlaying();
@@ -95,16 +100,41 @@ private:
         }
     }
     void handleMainMenu() {
-        std::vector<std::string> menuOptions = { "新遊戲", "離開" };
+        std::vector<std::string> menuOptions = { "新遊戲", "繼續", "離開" };
         MainMenuChoice choice = showMenu<MainMenuChoice>("=== 迷霧地牢 RPG ===", menuOptions);
 
         if (choice == MainMenuChoice::NewGame) {
+            state = GameState::CreateCharacter;
+        } else if (choice == MainMenuChoice::Continue) {
             state = GameState::Playing;
         } else if (choice == MainMenuChoice::Quit) {
             system("cls");
             std::cout << "感謝遊玩，再見！\n";
             state = GameState::Quit;
         }
+    }
+    void handleCreateCharacter() {
+        // 角色創建邏輯
+        std::string name;
+        int choice = 1;
+
+        std::cout << "輸入角色名稱: ";
+        std::getline(std::cin >> std::ws, name);
+        if (name.empty()) {
+            name = "冒險者";
+        }
+
+        std::cout << "選擇職業 (1: 戰士, 2: 法師): ";
+        std::cin >> choice;
+
+        Character player = (choice == 2)
+            ? Character(name, 80, 150, 25, 5)
+            : Character(name, 140, 40, 18, 12);
+
+        std::cout << "角色建立成功！名稱: " << player.getName()
+                << " | HP: " << player.getHp() << "/" << player.getMaxHp()
+                << " | MP: " << player.getMp() << "/" << player.getMaxMp() << "\n";
+        
     }
 
     void handlePlaying() {
@@ -133,6 +163,51 @@ private:
     }
 
     GameState state;
+};
+
+class Character {
+public:
+    Character(
+        std::string name,
+        int hp,
+        int mp,
+        int attack,
+        int defense)
+        : name_(std::move(name)),
+          hp_(std::max(0, hp)),
+          maxHp_(std::max(0, hp)),
+          mp_(std::max(0, mp)),
+          maxMp_(std::max(0, mp)),
+          attack_(attack),
+          defense_(defense) {}
+
+    bool isAlive() const {
+        return hp_ > 0;
+    }
+
+    void takeDamage(int amount) {
+        if (amount <= 0 || !isAlive()) {
+            return;
+        }
+        // 至少造成 1 點傷害，避免防禦過高導致完全無傷
+        int actualDamage = std::max(1, amount - defense_);
+        hp_ = std::max(0, hp_ - actualDamage);
+    }
+
+    const std::string& getName() const { return name_; }
+    int getHp() const { return hp_; }
+    int getMaxHp() const { return maxHp_; }
+    int getMp() const { return mp_; }
+    int getMaxMp() const { return maxMp_; }
+
+protected:
+    std::string name_;
+    int hp_;
+    int maxHp_;
+    int mp_;
+    int maxMp_;
+    int attack_;
+    int defense_;
 };
 
 int main() {
