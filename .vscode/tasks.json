@@ -9,7 +9,7 @@
                 "-g",
                 "${file}",
                 "-o",
-                "${fileDirname}\\game.exe"
+                "${fileDirname}\\..\\bin\\game.exe"
             ],
             "options": {
                 "cwd": "${fileDirname}"
