@@ -7,9 +7,9 @@
             "args": [
                 "-fdiagnostics-color=always",
                 "-g",
-                "${file}",
+                "${fileDirname}/*.cpp",
                 "-o",
-                "${fileDirname}\\..\\bin\\game.exe"
+                "${fileDirname}\\..\\bin\\dungeon.exe"
             ],
             "options": {
                 "cwd": "${fileDirname}"
