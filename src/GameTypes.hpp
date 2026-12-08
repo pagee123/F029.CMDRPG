@@ -9,6 +9,7 @@ enum class MainMenuChoice {
 enum class GameState {
     MainMenu,
     SelectJob,
+    SelectDungeon,
     Playing,
     Battle,
     GameOver,
@@ -16,7 +17,9 @@ enum class GameState {
 };
 
 enum class ExploreChoice {
-    Explore,
+    ExploreNormal,
+    ChallengeBoss,
+    ChangeDungeon,
     Status,
     Save,
     BackToMenu
@@ -25,7 +28,8 @@ enum class ExploreChoice {
 enum class JobType {
     Warrior,
     Mage,
-    Rogue
+    Rogue,
+    Monster
 };
 
 enum class SelectJobChoice {
