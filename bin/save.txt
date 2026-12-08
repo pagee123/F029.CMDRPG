@@ -1,0 +1,14 @@
+name=player1
+job=Mage
+lv=1
+exp=0
+hp=85
+maxHp=85
+mp=110
+maxMp=110
+atk=6
+matk=22
+def=5
+mdef=13
+agi=10
+luk=9

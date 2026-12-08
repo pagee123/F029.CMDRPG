@@ -1,7 +1,6 @@
 #include "SaveSystem.hpp"
 
 #include <fstream>
-#include <sstream>
 #include <unordered_map>
 
 namespace {
@@ -82,6 +81,9 @@ std::optional<Character> loadGame(const std::string& filename) {
         }
         std::string key = line.substr(0, pos);
         std::string val = line.substr(pos + 1);
+        if (!val.empty() && val.back() == '\r') {
+            val.pop_back();
+        }
         data[key] = val;
     }
 

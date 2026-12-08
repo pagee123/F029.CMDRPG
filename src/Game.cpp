@@ -7,6 +7,7 @@
 #include <conio.h>
 #include "ConsoleUI.hpp"
 #include "JobStats.hpp"
+#include "SaveSystem.hpp"
 
 Game::Game() : state(GameState::MainMenu) {}
 
@@ -35,11 +36,25 @@ void Game::run() {
 }
 
 void Game::handleMainMenu() {
-    std::vector<std::string> menuOptions = { "新遊戲", "離開" };
+    std::vector<std::string> menuOptions = { "新遊戲", "載入遊戲", "離開" };
     MainMenuChoice choice = ui::showMenu<MainMenuChoice>("=== 迷霧地牢 RPG ===", menuOptions);
 
     if (choice == MainMenuChoice::NewGame) {
         state = GameState::SelectJob;
+    } else if (choice == MainMenuChoice::LoadGame) {
+        system("cls");
+        auto loaded = save::loadGame("save.txt");
+        if (loaded.has_value()) {
+            player_ = *loaded;
+            std::cout << "已載入存檔！歡迎回來，" << player_->getName() << "。\n";
+            std::cout << "(按任意鍵繼續...)";
+            _getch();
+            state = GameState::Playing;
+        } else {
+            std::cout << "找不到存檔或存檔已損毀！\n";
+            std::cout << "(按任意鍵返回主選單...)";
+            _getch();
+        }
     } else if (choice == MainMenuChoice::Quit) {
         system("cls");
         std::cout << "感謝遊玩，再見！\n";
@@ -93,12 +108,12 @@ Character Game::createPlayer(const std::string& name, JobType job) {
     return Character(
         name,
         job,
-        1,      // lv
-        0,      // exp
-        base.hp,  // maxHp
-        base.mp,  // maxMp
-        base.hp,
-        base.mp,
+        1,          // lv
+        0,          // exp
+        base.hp,    // hp
+        base.hp,    // maxHp
+        base.mp,    // mp
+        base.mp,    // maxMp
         base.atk,
         base.matk,
         base.def,
@@ -114,7 +129,7 @@ void Game::handlePlaying() {
         return;
     }
 
-    std::vector<std::string> actions = { "向前探索", "查看狀態", "返回主選單" };
+    std::vector<std::string> actions = { "向前探索", "查看狀態", "儲存遊戲", "返回主選單" };
     ExploreChoice choice = ui::showMenu<ExploreChoice>("[探索中] 你站在潮濕的地牢入口...", actions);
 
     if (choice == ExploreChoice::Explore) {
@@ -134,8 +149,17 @@ void Game::handlePlaying() {
         std::cout << "敏捷: " << p.getAgi() << " | 幸運: " << p.getLuk() << "\n\n";
         std::cout << "(按任意鍵繼續)";
         _getch();
+    } else if (choice == ExploreChoice::Save) {
+        system("cls");
+        if (save::saveGame("save.txt", *player_)) {
+            std::cout << "遊戲已儲存！\n";
+        } else {
+            std::cout << "儲存失敗！\n";
+        }
+        std::cout << "(按任意鍵繼續)";
+        _getch();
     } else if (choice == ExploreChoice::BackToMenu) {
-        player_.reset(); // 返回主選單時清除當前角色
+        player_.reset();
         state = GameState::MainMenu;
     }
 }

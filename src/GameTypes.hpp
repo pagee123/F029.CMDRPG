@@ -2,7 +2,7 @@
 
 enum class MainMenuChoice {
     NewGame,
-    Continue,
+    LoadGame,
     Quit
 };
 
@@ -18,6 +18,7 @@ enum class GameState {
 enum class ExploreChoice {
     Explore,
     Status,
+    Save,
     BackToMenu
 };
 
