@@ -1,5 +1,6 @@
 #include "SaveSystem.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <unordered_map>
 
@@ -39,7 +40,12 @@ bool hasSaveFile(const std::string& filename) {
     return file.good();
 }
 
-bool saveGame(const std::string& filename, const Character& player) {
+bool saveGame(
+    const std::string& filename,
+    const Character& player,
+    int unlockedZone,
+    const std::map<std::string, int>& inventory
+) {
     std::ofstream out(filename);
     if (!out.is_open()) {
         return false;
@@ -59,37 +65,68 @@ bool saveGame(const std::string& filename, const Character& player) {
     out << "mdef=" << player.getMdef() << "\n";
     out << "agi=" << player.getAgi() << "\n";
     out << "luk=" << player.getLuk() << "\n";
+    out << "unlockedZone=" << unlockedZone << "\n";
+
+    out << "[Inventory]\n";
+    for (const auto& [itemId, count] : inventory) {
+        if (count > 0 && !itemId.empty()) {
+            out << itemId << "=" << count << "\n";
+        }
+    }
 
     return out.good();
 }
 
-std::optional<Character> loadGame(const std::string& filename) {
+std::optional<SaveData> loadGame(const std::string& filename) {
     std::ifstream in(filename);
     if (!in.is_open()) {
         return std::nullopt;
     }
 
     std::unordered_map<std::string, std::string> data;
+    std::map<std::string, int> loadedInventory;
+    bool hasInventorySection = false;
+    bool inInventorySection = false;
+
     std::string line;
     while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
         if (line.empty()) {
             continue;
         }
+        if (line == "[Inventory]") {
+            inInventorySection = true;
+            hasInventorySection = true;
+            continue;
+        }
+
         auto pos = line.find('=');
         if (pos == std::string::npos) {
             continue;
         }
+
         std::string key = line.substr(0, pos);
         std::string val = line.substr(pos + 1);
-        if (!val.empty() && val.back() == '\r') {
-            val.pop_back();
+
+        if (inInventorySection) {
+            try {
+                int count = std::stoi(val);
+                if (!key.empty() && count > 0) {
+                    loadedInventory[key] = count;
+                }
+            } catch (...) {
+                // 忽略格式異常的單行道具資料
+            }
+        } else {
+            data[key] = val;
         }
-        data[key] = val;
     }
 
     const char* requiredKeys[] = {
         "name", "job", "lv", "exp", "hp", "maxHp", "mp", "maxMp",
-        "atk", "matk", "def", "mdef", "agi", "luk"
+        "atk", "matk", "def", "mdef", "agi", "luk", "unlockedZone"
     };
     for (const char* k : requiredKeys) {
         if (data.find(k) == data.end()) {
@@ -116,11 +153,19 @@ std::optional<Character> loadGame(const std::string& filename) {
         int mdef = std::stoi(data["mdef"]);
         int agi = std::stoi(data["agi"]);
         int luk = std::stoi(data["luk"]);
+        int unlockedZone = std::max(0, std::stoi(data["unlockedZone"]));
 
-        return Character(
+        Character player(
             name, job, lv, exp, hp, maxHp, mp, maxMp,
             atk, matk, def, mdef, agi, luk
         );
+
+        return SaveData{
+            std::move(player),
+            unlockedZone,
+            std::move(loadedInventory),
+            hasInventorySection
+        };
     } catch (...) {
         return std::nullopt;
     }

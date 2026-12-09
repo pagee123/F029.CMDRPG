@@ -20,6 +20,8 @@ enum class ExploreChoice {
     ExploreNormal,
     ChallengeBoss,
     ChangeDungeon,
+    Rest,
+    Inventory,
     Status,
     Save,
     BackToMenu
@@ -37,4 +39,19 @@ enum class SelectJobChoice {
     Mage,
     Rogue,
     Back
+};
+
+enum class BattleChoice {
+    Attack,
+    Skill,
+    Item,
+    Run,
+    Count
+};
+
+enum class SkillChoice {
+    Skill1,
+    Skill2,
+    Cancel,
+    Count
 };

@@ -27,6 +27,14 @@ public:
     }
 
     void takeDamage(int amount);
+    void takeMagicDamage(int amount);
+    void heal(int amount);
+    void restoreMp(int amount);
+    bool useMp(int amount);
+
+    // 經驗值與升級（回傳本次提升的等級數）
+    int getExpToNextLevel() const;
+    int gainExp(int amount);
 
     const std::string& getName() const { return name_; }
     JobType getJob() const { return job_; }

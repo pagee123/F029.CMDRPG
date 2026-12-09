@@ -1,13 +1,28 @@
 #pragma once
 
-#include <string>
+#include <map>
 #include <optional>
+#include <string>
 #include "Character.hpp"
 
 namespace save {
 
-bool saveGame(const std::string& filename, const Character& player);
-std::optional<Character> loadGame(const std::string& filename);
+struct SaveData {
+    Character player;
+    int unlockedZone = 0;
+    std::map<std::string, int> inventory;
+    bool hasInventory = false;
+};
+
 bool hasSaveFile(const std::string& filename);
+
+bool saveGame(
+    const std::string& filename,
+    const Character& player,
+    int unlockedZone,
+    const std::map<std::string, int>& inventory
+);
+
+std::optional<SaveData> loadGame(const std::string& filename);
 
 } // namespace save
