@@ -1,12 +1,18 @@
 #include "Game.hpp"
 
+//標準輸入輸出
 #include <iostream>
+//動態陣列
 #include <vector>
+//字串處理
 #include <string>
-#include <cstdlib>
+//現代 C++ 亂數
 #include <random>
+//Windows 專屬主控台 I/O
 #include <conio.h>
+//演算法函式庫
 #include <algorithm>
+//UI操作
 #include "ConsoleUI.hpp"
 #include "JobStats.hpp"
 #include "SaveSystem.hpp"
@@ -14,10 +20,12 @@
 #include "SkillData.hpp"
 #include "Random.hpp"
 #include "LootSystem.hpp"
+#include "CombatSystem.hpp"
 
 
 namespace {
 
+    // 等待使用者按任意鍵
     void waitKey(const std::string& prompt = "(按任意鍵繼續...)") {
         std::cout << prompt;
         _getch();
@@ -55,12 +63,14 @@ void Game::run() {
     }
 }
 
+// 道具初始化
 void Game::grantDefaultItems() {
     inventory_.clear();
     inventory_["hp_potion"] = 3;
     inventory_["mp_potion"] = 2;
 }
 
+// 道具效果套用
 void Game::applyItemEffect(const ItemInfo& item) {
     if (!player_.has_value()) {
         return;
@@ -70,7 +80,7 @@ void Game::applyItemEffect(const ItemInfo& item) {
     int beforeMp = p.getMp();
 
     if (item.effectType == ItemEffectType::HealHp) {
-        p.heal(static_cast<int>(item.power));
+        p.heal(static_cast<int>(item.power)); //static cast<int> 將 double 轉為 int
     } else if (item.effectType == ItemEffectType::HealMp) {
         p.restoreMp(static_cast<int>(item.power));
     } else if (item.effectType == ItemEffectType::HealHpRatio) {
@@ -90,6 +100,7 @@ void Game::applyItemEffect(const ItemInfo& item) {
     }
 }
 
+// 道具選單
 bool Game::openInventoryMenu(bool inBattle) {
     system("cls");
     std::vector<std::string> itemIds;
@@ -141,6 +152,205 @@ bool Game::openInventoryMenu(bool inBattle) {
     return true;
 }
 
+// 角色創建
+Character Game::createPlayer(const std::string& name, JobType job) {
+    JobStats base = getJobBaseStats(job);
+    return Character(
+        name,
+        job,
+        1,          // lv
+        0,          // exp
+        base.hp,    // hp
+        base.hp,    // maxHp
+        base.mp,    // mp
+        base.mp,    // maxMp
+        base.atk,
+        base.matk,
+        base.def,
+        base.mdef,
+        base.agi,
+        base.luk
+    );
+}
+
+// 玩家施放技能
+bool Game::executePlayerSkill(int skillIndex) {
+    if (!player_.has_value() || !enemy_.has_value()) {
+        return false;
+    }
+
+    Character& p = *player_;
+    Character& e = *enemy_;
+    const std::vector<SkillInfo>& skills = getJobSkills(p.getJob());
+
+    if (skillIndex < 0 || skillIndex >= static_cast<int>(skills.size())) {
+        return false;
+    }
+
+    const SkillInfo& skill = skills[skillIndex];
+
+    if (p.getMp() < skill.mpCost) {
+        system("cls");
+        std::cout << "MP 不足！施放【" << skill.name << "】需要 " << skill.mpCost << " MP。\n";
+        waitKey("(按任意鍵繼續...)");
+        return false;
+    }
+
+    p.useMp(skill.mpCost);
+    combat::SkillCastResult res = combat::applySkill(p, e, skill);
+
+    system("cls");
+    if (res.effectType == SkillEffectType::HealHp) {
+        std::cout << p.getName() << " 施展【" << res.skillName
+                  << "】，恢復了 " << res.healedAmount << " 點 HP！\n";
+    } else if (res.effectType == SkillEffectType::MultiHitStrike) {
+        std::cout << p.getName() << " 施放【" << res.skillName << "】！\n";
+        for (const auto& h : res.hits) {
+            std::cout << "第 " << h.hitNumber << " 擊"
+                      << (h.isCrit ? "【暴擊】" : "")
+                      << "造成 " << h.amount << " 點傷害！\n";
+        }
+        std::cout << p.getName() << " 施放【" << res.skillName << "】，總計造成 "
+                  << res.totalDamage << " 點傷害！\n";
+    } else if (res.effectType == SkillEffectType::MagicDamage) {
+        std::cout << p.getName() << " 詠唱【" << res.skillName << "】，對 "
+                  << e.getName() << " 造成 " << res.totalDamage << " 點魔法傷害！\n";
+    } else {
+        std::cout << p.getName() << " 施放【" << res.skillName << "】，對 "
+                  << e.getName() << " 造成 " << res.totalDamage << " 點物理傷害！\n";
+    }
+
+    waitKey("(按任意鍵繼續...)");
+    return true;
+}
+
+// 怪物回合
+void Game::enemyTurn() {
+    if (!player_.has_value() || !enemy_.has_value()) {
+        return;
+    }
+
+    Character& p = *player_;
+    Character& e = *enemy_;
+
+    if (!e.isAlive()) {
+        return;
+    }
+
+    // 找出目前遭遇怪物的技能清單
+    std::vector<SkillInfo> monsterSkills;
+    const auto& dungeons = getAllDungeons();
+    if (currentZone_ >= 0 && currentZone_ < static_cast<int>(dungeons.size())) {
+        const auto& zone = dungeons[currentZone_];
+        if (isBossBattle_ && zone.boss.name == e.getName()) {
+            monsterSkills = zone.boss.skills;
+        } else {
+            for (const auto& m : zone.normalMonsters) {
+                if (m.name == e.getName()) {
+                    monsterSkills = m.skills;
+                    break;
+                }
+            }
+        }
+    }
+
+    system("cls");
+
+    if (const SkillInfo* chosenSkill = combat::chooseMonsterSkill(e, monsterSkills, isBossBattle_)) {
+        combat::SkillCastResult res = combat::applySkill(e, p, *chosenSkill);
+        if (res.effectType == SkillEffectType::HealHp) {
+            std::cout << e.getName() << " 施展【" << res.skillName
+                      << "】，恢復了 " << res.healedAmount << " 點 HP！\n";
+        } else if (res.effectType == SkillEffectType::MultiHitStrike) {
+            std::cout << e.getName() << " 發動【" << res.skillName << "】！\n";
+            for (const auto& h : res.hits) {
+                std::cout << "  第 " << h.hitNumber << " 擊"
+                          << (h.isCrit ? "【暴擊】" : "")
+                          << "造成 " << h.amount << " 點傷害！\n";
+            }
+            std::cout << "總計造成 " << res.totalDamage << " 點傷害！\n";
+        } else {
+            std::cout << e.getName() << " 施放【" << res.skillName << "】，對 "
+                      << p.getName() << " 造成 " << res.totalDamage << " 點傷害！\n";
+        }
+        waitKey("(按任意鍵繼續...)");
+        return;
+    }
+
+    // 沒有施放技能時，走原本的閃避與普攻 / Boss 狂暴邏輯
+    int dodgeChance = std::clamp((p.getAgi() - e.getAgi()) + 5, 0, 35);
+    if (chance(dodgeChance)) {
+        std::cout << e.getName() << " 發動攻擊，但被 " << p.getName() << " 靈巧地閃開了！\n";
+    } else {
+        int rawAtk = e.getAtk();
+        if (isBossBattle_ && chance(30)) {
+            rawAtk = static_cast<int>(rawAtk * 1.35);
+            std::cout << "【BOSS 狂暴】" << e.getName() << " 凝聚力量發動重擊！\n";
+        }
+        int beforeHp = p.getHp();
+        p.takeDamage(rawAtk);
+        int taken = std::max(1, beforeHp - p.getHp());
+        std::cout << e.getName() << " 攻擊 " << p.getName()
+                  << "，造成 " << taken << " 點傷害！\n";
+    }
+
+    waitKey("(按任意鍵繼續...)");
+}
+
+// 戰鬥勝利後的處理
+void Game::finishBattleVictory() {
+    if (!player_.has_value() || !enemy_.has_value()) {
+        state = GameState::Playing;
+        return;
+    }
+
+    Character& p = *player_;
+    int rewardExp = enemy_->getExp();
+    int oldLv = p.getLv();
+    int gainedLv = p.gainExp(rewardExp);
+
+    system("cls");
+    std::cout << "=== 戰鬥勝利！ ===\n";
+    std::cout << "擊敗了 " << enemy_->getName() << "！\n";
+    std::cout << "獲得 " << rewardExp << " 點經驗值。\n";
+
+    if (gainedLv > 0) {
+        std::cout << "★ 升級了！Lv." << oldLv << " -> Lv." << p.getLv()
+                  << "（HP 與 MP 已完全恢復！）\n";
+    }
+
+    // 戰利品掉落判定
+    std::vector<loot::DroppedItem> drops = loot::rollBattleDrops(isBossBattle_);
+
+    if (!drops.empty()) {
+        std::cout << "\n【戰利品獲得】\n";
+        for (const auto& item : drops) {
+            inventory_[item.itemId] += item.count;
+            std::cout << "  + " << item.name << " x" << item.count << "\n";
+        }
+    }
+
+    const auto& dungeons = getAllDungeons();
+    if (isBossBattle_ && currentZone_ == unlockedZone_) {
+        if (unlockedZone_ + 1 < static_cast<int>(dungeons.size())) {
+            unlockedZone_++;
+            const auto& nextZone = dungeons[unlockedZone_];
+            std::cout << "\n★ 守關 BOSS 已被擊敗！解鎖新區域：【"
+                      << nextZone.name << " (LV " << nextZone.minLv
+                      << "~" << nextZone.maxLv << ")】！\n";
+        } else {
+            std::cout << "\n★ 你已擊敗目前所有地下城的最終 BOSS，成為迷霧地牢的傳奇！\n";
+        }
+    }
+
+    enemy_.reset();
+    isBossBattle_ = false;
+
+    waitKey("\n(按任意鍵返回探索...)");
+    state = GameState::Playing;
+}
+
+// 遊戲主迴圈中的各個狀態處理函式
 void Game::handleMainMenu() {
     std::vector<std::string> menuOptions = { "新遊戲", "載入遊戲", "離開" };
     MainMenuChoice choice = ui::showMenu<MainMenuChoice>("=== 迷霧地牢 RPG ===", menuOptions);
@@ -257,26 +467,6 @@ void Game::handleSelectDungeon() {
     state = GameState::Playing;
 }
 
-Character Game::createPlayer(const std::string& name, JobType job) {
-    JobStats base = getJobBaseStats(job);
-    return Character(
-        name,
-        job,
-        1,          // lv
-        0,          // exp
-        base.hp,    // hp
-        base.hp,    // maxHp
-        base.mp,    // mp
-        base.mp,    // maxMp
-        base.atk,
-        base.matk,
-        base.def,
-        base.mdef,
-        base.agi,
-        base.luk
-    );
-}
-
 void Game::handlePlaying() {
     if (!player_.has_value()) {
         state = GameState::MainMenu;
@@ -378,180 +568,6 @@ void Game::handlePlaying() {
     }
 }
 
-
-
-bool Game::executePlayerSkill(int skillIndex) {
-    if (!player_.has_value() || !enemy_.has_value()) {
-        return false;
-    }
-
-    Character& p = *player_;
-    Character& e = *enemy_;
-    const std::vector<SkillInfo>& skills = getJobSkills(p.getJob());
-
-    if (skillIndex < 0 || skillIndex >= static_cast<int>(skills.size())) {
-        return false;
-    }
-
-    const SkillInfo& skill = skills[skillIndex];
-
-    if (p.getMp() < skill.mpCost) {
-        system("cls");
-        std::cout << "MP 不足！施放【" << skill.name << "】需要 " << skill.mpCost << " MP。\n";
-        waitKey("(按任意鍵繼續...)");
-        return false;
-    }
-
-    p.useMp(skill.mpCost);
-    system("cls");
-
-    int hitCount = std::max(1, skill.hits);
-
-    switch (skill.effectType) {
-        case SkillEffectType::PhysicalDamage: {
-            int rawDmg = static_cast<int>(p.getAtk() * skill.power) + (e.getDef() / 2);
-            int beforeHp = e.getHp();
-            e.takeDamage(rawDmg);
-            int dealt = std::max(1, beforeHp - e.getHp());
-            std::cout << p.getName() << " 施放【" << skill.name << "】，對 "
-                      << e.getName() << " 造成 " << dealt << " 點物理傷害！\n";
-            break;
-        }
-        case SkillEffectType::MagicDamage: {
-            int magicPower = static_cast<int>(p.getMatk() * skill.power);
-            int netMagic = std::max(1, magicPower - e.getMdef());
-            int beforeHp = e.getHp();
-            e.takeDamage(netMagic + e.getDef());
-            int dealt = std::max(1, beforeHp - e.getHp());
-            std::cout << p.getName() << " 詠唱【" << skill.name << "】，對 "
-                      << e.getName() << " 造成 " << dealt << " 點魔法傷害！\n";
-            break;
-        }
-        case SkillEffectType::HealHp: {
-            int healAmt = (skill.power <= 1.0)
-                ? std::max(1, static_cast<int>(p.getMaxHp() * skill.power))
-                : std::max(1, static_cast<int>(p.getMatk() * skill.power));
-            int beforeHp = p.getHp();
-            p.heal(healAmt);
-            std::cout << p.getName() << " 施展【" << skill.name << "】，恢復了 "
-                      << (p.getHp() - beforeHp) << " 點 HP！\n";
-            break;
-        }
-        case SkillEffectType::MultiHitStrike: {
-            int totalDealt = 0;
-            int critChance = std::min(80, 20 + p.getLuk() * 2);
-            std::uniform_int_distribution<int> critRoll(1, 100);
-
-            for (int hit = 1; hit <= hitCount && e.isAlive(); ++hit) {
-                int rawDmg = static_cast<int>(p.getAtk() * skill.power);
-                bool isCrit = critRoll(rngEngine()) <= critChance;
-                if (isCrit) {
-                    rawDmg = static_cast<int>(rawDmg * 1.5);
-                }
-                int beforeHp = e.getHp();
-                e.takeDamage(rawDmg);
-                int dealt = std::max(1, beforeHp - e.getHp());
-                totalDealt += dealt;
-                std::cout << "第 " << hit << " 擊" << (isCrit ? "【暴擊】" : "")
-                          << "造成 " << dealt << " 點傷害！\n";
-            }
-
-            std::cout << p.getName() << " 施放【" << skill.name << "】，總計造成 "
-                      << totalDealt << " 點傷害！\n";
-            break;
-        }
-    }
-
-    waitKey("(按任意鍵繼續...)");
-    return true;
-}
-
-void Game::enemyTurn() {
-    if (!player_.has_value() || !enemy_.has_value()) {
-        return;
-    }
-
-    Character& p = *player_;
-    Character& e = *enemy_;
-
-    if (!e.isAlive()) {
-        return;
-    }
-
-    std::uniform_int_distribution<int> dodgeRoll(1, 100);
-    int dodgeChance = std::clamp((p.getAgi() - e.getAgi()) + 5, 0, 35);
-
-    system("cls");
-    if (dodgeRoll(rngEngine()) <= dodgeChance) {
-        std::cout << e.getName() << " 發動攻擊，但被 " << p.getName() << " 靈巧地閃開了！\n";
-    } else {
-        int rawAtk = e.getAtk();
-        if (isBossBattle_ && chance(30)) {
-            rawAtk = static_cast<int>(rawAtk * 1.35);
-            std::cout << "【BOSS 狂暴】" << e.getName() << " 凝聚力量發動重擊！\n";
-        }
-        int beforeHp = p.getHp();
-        p.takeDamage(rawAtk);
-        int taken = std::max(1, beforeHp - p.getHp());
-        std::cout << e.getName() << " 攻擊 " << p.getName()
-                  << "，造成 " << taken << " 點傷害！\n";
-    }
-
-    waitKey("(按任意鍵繼續...)");
-}
-
-void Game::finishBattleVictory() {
-    if (!player_.has_value() || !enemy_.has_value()) {
-        state = GameState::Playing;
-        return;
-    }
-
-    Character& p = *player_;
-    int rewardExp = enemy_->getExp();
-    int oldLv = p.getLv();
-    int gainedLv = p.gainExp(rewardExp);
-
-    system("cls");
-    std::cout << "=== 戰鬥勝利！ ===\n";
-    std::cout << "擊敗了 " << enemy_->getName() << "！\n";
-    std::cout << "獲得 " << rewardExp << " 點經驗值。\n";
-
-    if (gainedLv > 0) {
-        std::cout << "★ 升級了！Lv." << oldLv << " -> Lv." << p.getLv()
-                  << "（HP 與 MP 已完全恢復！）\n";
-    }
-
-    // 戰利品掉落判定
-    std::vector<loot::DroppedItem> drops = loot::rollBattleDrops(isBossBattle_);
-
-    if (!drops.empty()) {
-        std::cout << "\n【戰利品獲得】\n";
-        for (const auto& item : drops) {
-            inventory_[item.itemId] += item.count;
-            std::cout << "  + " << item.name << " x" << item.count << "\n";
-        }
-    }
-
-    const auto& dungeons = getAllDungeons();
-    if (isBossBattle_ && currentZone_ == unlockedZone_) {
-        if (unlockedZone_ + 1 < static_cast<int>(dungeons.size())) {
-            unlockedZone_++;
-            const auto& nextZone = dungeons[unlockedZone_];
-            std::cout << "\n★ 守關 BOSS 已被擊敗！解鎖新區域：【"
-                      << nextZone.name << " (LV " << nextZone.minLv
-                      << "~" << nextZone.maxLv << ")】！\n";
-        } else {
-            std::cout << "\n★ 你已擊敗目前所有地下城的最終 BOSS，成為迷霧地牢的傳奇！\n";
-        }
-    }
-
-    enemy_.reset();
-    isBossBattle_ = false;
-
-    waitKey("\n(按任意鍵返回探索...)");
-    state = GameState::Playing;
-}
-
 void Game::handleBattle() {
     // 戰鬥邏輯
     if (!player_.has_value() || !enemy_.has_value()) {
@@ -589,7 +605,7 @@ void Game::handleBattle() {
                       << " 造成 " << dealt << " 點傷害！\n";
             waitKey("(按任意鍵繼續...)");
         } else if (choice == BattleChoice::Skill) {
-            std::vector<SkillInfo> skills = getJobSkills(p.getJob());
+            const std::vector<SkillInfo>& skills = getJobSkills(p.getJob());
             std::vector<std::string> skillMenu;
             for (const auto& s : skills) {
                 skillMenu.push_back(s.name + " [MP " + std::to_string(s.mpCost) + "] - " + s.desc);
@@ -609,7 +625,7 @@ void Game::handleBattle() {
             if (!openInventoryMenu(true)) {
                 continue; // 沒道具或取消時不消耗回合
             }
-        }else if (choice == BattleChoice::Run) {
+        } else if (choice == BattleChoice::Run) {
             if (isBossBattle_) {
                 system("cls");
                 std::cout << "BOSS 戰無法逃跑！\n";
@@ -617,10 +633,9 @@ void Game::handleBattle() {
                 continue;
             }
 
-            std::uniform_int_distribution<int> runRoll(1, 100);
             int escapeChance = std::clamp(50 + (p.getAgi() - e.getAgi()) * 2, 20, 90);
             system("cls");
-            if (runRoll(rngEngine()) <= escapeChance) {
+            if (chance(escapeChance)) {
                 std::cout << "你成功甩開了 " << e.getName() << "，安全撤退！\n";
                 enemy_.reset();
                 isBossBattle_ = false;
