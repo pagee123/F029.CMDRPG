@@ -10,7 +10,8 @@
                 "-g",
                 "${fileDirname}/*.cpp",
                 "-o",
-                "${fileDirname}\\..\\bin\\dungeon.exe"
+                "${fileDirname}\\..\\bin\\dungeon.exe",
+                "-static"
             ],
             "options": {
                 "cwd": "${fileDirname}"
