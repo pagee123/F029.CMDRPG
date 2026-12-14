@@ -55,7 +55,7 @@ SkillCastResult applySkill(
 
     switch (skill.effectType) {
         case SkillEffectType::PhysicalDamage: {
-            int rawDmg = static_cast<int>(caster.getAtk() * skill.power) + (target.getDef() / 2);
+            int rawDmg = static_cast<int>(caster.getAtk() * skill.power) - (target.getDef());
             int beforeHp = target.getHp();
             target.takeDamage(rawDmg);
             int dealt = std::max(1, beforeHp - target.getHp());
@@ -67,7 +67,7 @@ SkillCastResult applySkill(
             int magicPower = static_cast<int>(caster.getMatk() * skill.power);
             int netMagic = std::max(1, magicPower - target.getMdef());
             int beforeHp = target.getHp();
-            target.takeDamage(netMagic + target.getDef());
+            target.takeMagicDamage(netMagic);
             int dealt = std::max(1, beforeHp - target.getHp());
             result.totalDamage = dealt;
             result.hits.push_back(HitRecord{1, dealt, false});

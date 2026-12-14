@@ -106,11 +106,11 @@ bool Game::openInventoryMenu(bool inBattle) {
     std::vector<std::string> itemIds;
     std::vector<std::string> menuOptions;
 
-    for (const auto& [id, count] : inventory_) {
+    for (const auto& [id, count] : inventory_) { //const 唯獨 & 直接讀取
         if (count > 0) {
             const ItemInfo* info = findItemById(id);
             if (info != nullptr) {
-                itemIds.push_back(id);
+                itemIds.push_back(id); // vector 放入最尾端
                 menuOptions.push_back(
                     info->name + " x" + std::to_string(count) + " - " + info->desc
                 );
@@ -126,6 +126,7 @@ bool Game::openInventoryMenu(bool inBattle) {
 
     menuOptions.push_back("返回");
 
+    //Template 類別，使用 int 來接收選單索引
     int selected = ui::showMenu<int>(
         inBattle ? "=== 戰鬥背包（使用消耗 1 回合） ===" : "=== 探索背包 ===",
         menuOptions
@@ -599,7 +600,7 @@ void Game::handleBattle() {
         if (choice == BattleChoice::Attack) {
             system("cls");
             int beforeHp = e.getHp();
-            e.takeDamage(p.getAtk());
+            e.takeDamage(p.getAtk() - e.getDef());
             int dealt = std::max(1, beforeHp - e.getHp());
             std::cout << p.getName() << " 發動普通攻擊，對 " << e.getName()
                       << " 造成 " << dealt << " 點傷害！\n";

@@ -43,7 +43,7 @@ void Character::takeDamage(int amount) {
         return;
     }
     // 至少造成 1 點傷害，避免防禦過高導致完全無傷
-    int actualDamage = std::max(1, amount - def_);
+    int actualDamage = std::max(1, amount);
     hp_ = std::max(0, hp_ - actualDamage);
 }
 
@@ -51,7 +51,7 @@ void Character::takeMagicDamage(int amount) {
     if (amount <= 0 || !isAlive()) {
         return;
     }
-    int actualDamage = std::max(1, amount - mdef_);
+    int actualDamage = std::max(1, amount);
     hp_ = std::max(0, hp_ - actualDamage);
 }
 
